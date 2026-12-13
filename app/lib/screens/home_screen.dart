@@ -199,11 +199,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onPressed: _openBackup,
             icon: _SyncIcon(vault: _vault),
           ),
-          IconButton(tooltip: 'Transfer accounts', onPressed: _showTransferSheet, icon: const Icon(Icons.swap_horiz)),
+          if (_vault.loaded && _vault.loadError == null)
+            IconButton(tooltip: 'Transfer accounts', onPressed: _showTransferSheet, icon: const Icon(Icons.swap_horiz)),
         ],
       ),
       body: !_vault.loaded
           ? const Center(child: CircularProgressIndicator())
+          : _vault.loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(_vault.loadError!, textAlign: TextAlign.center),
+              ),
+            )
           : Column(
               children: [
                 if (_vault.sessionExpired)
@@ -217,11 +225,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Add account',
-        onPressed: _showAddSheet,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: !_vault.loaded || _vault.loadError != null
+          ? null
+          : FloatingActionButton(tooltip: 'Add account', onPressed: _showAddSheet, child: const Icon(Icons.add)),
     );
   }
 }

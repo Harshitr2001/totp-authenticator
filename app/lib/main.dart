@@ -5,6 +5,9 @@ import 'state/vault.dart';
 import 'storage/account_store.dart';
 
 void main() {
+  // Vault.load() reads secure storage through a platform channel, which
+  // needs the Flutter binding to exist before runApp.
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(AuthenticatorApp(vault: Vault(AccountStore())..load()));
 }
 

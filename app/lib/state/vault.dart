@@ -31,15 +31,29 @@ class Vault extends ChangeNotifier {
   /// Signed in before, but the server no longer accepts the session.
   bool get sessionExpired => _linked && !sync.signedIn;
 
+  /// Set if the accounts couldn't be read from secure storage.
+  String? loadError;
+
+  /// After a failed load, saving would overwrite the accounts that couldn't
+  /// be read, so changes are refused.
+  void _checkWritable() {
+    if (!loaded || loadError != null) throw StateError('accounts are not loaded');
+  }
+
   Future<void> load() async {
-    accounts = await _store.load();
-    sync = await _store.loadSync();
+    try {
+      accounts = await _store.load();
+      sync = await _store.loadSync();
+    } catch (e) {
+      loadError = 'Could not read your accounts from secure storage: $e';
+    }
     loaded = true;
     notifyListeners();
-    unawaited(syncNow());
+    if (loadError == null) unawaited(syncNow());
   }
 
   Future<void> add(OtpAccount account) async {
+    _checkWritable();
     accounts = [...accounts, account];
     await _store.save(accounts);
     await _queue(account.toJson());
@@ -48,6 +62,7 @@ class Vault extends ChangeNotifier {
   /// Adds transferred accounts, skipping ones already here (same secret,
   /// issuer and account). Returns how many were added.
   Future<int> importAccounts(List<OtpAccount> incoming) async {
+    _checkWritable();
     final added = <OtpAccount>[];
     for (final a in incoming) {
       if (accounts.any(a.sameAs) || added.any(a.sameAs)) continue;
@@ -68,6 +83,7 @@ class Vault extends ChangeNotifier {
   }
 
   Future<void> remove(String id) async {
+    _checkWritable();
     accounts = accounts.where((a) => a.id != id).toList();
     await _store.save(accounts);
     await _queue({'id': id, 'deleted': true, 'updated_at': DateTime.now().millisecondsSinceEpoch});
