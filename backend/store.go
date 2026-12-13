@@ -150,7 +150,7 @@ func (s *Store) openSecret(userID int64, column string, blob []byte) (string, er
 
 func (s *Store) Close() { s.db.Close() }
 
-// CleanupLoop deletes expired sessions and challenges until ctx is cancelled.
+// CleanupLoop deletes expired sessions (website and app) and challenges until ctx is cancelled.
 func (s *Store) CleanupLoop(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -164,6 +164,9 @@ func (s *Store) CleanupLoop(ctx context.Context, every time.Duration) {
 			}
 			if _, err := s.db.Exec(ctx, `DELETE FROM mfa_challenges WHERE expires_at < now()`); err != nil {
 				log.Printf("cleanup challenges: %v", err)
+			}
+			if _, err := s.db.Exec(ctx, `DELETE FROM app_sessions WHERE expires_at < now()`); err != nil {
+				log.Printf("cleanup app sessions: %v", err)
 			}
 		}
 	}

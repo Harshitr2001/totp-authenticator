@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Lets the demo reach a local http:// backend (LAN IPs, localhost). -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Used to reach your backup server on the local network.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID confirms it's you before your accounts are exported.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera is used to scan two-factor QR codes.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

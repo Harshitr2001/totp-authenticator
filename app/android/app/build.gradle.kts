@@ -43,3 +43,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // local_auth (screen lock check before export) needs AppCompat themes
+    // so the system prompt doesn't crash on Android 8 and below.
+    implementation("androidx.appcompat:appcompat:1.7.0")
+}

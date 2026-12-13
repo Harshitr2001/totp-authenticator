@@ -1,5 +1,5 @@
 name: totp_authenticator
-description: "Offline TOTP authenticator app (RFC 6238): scan otpauth QR codes, store secrets securely, show rolling codes."
+description: "TOTP authenticator app (RFC 6238): scan otpauth QR codes, show rolling codes offline, optional backup & sync."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -37,6 +37,9 @@ dependencies:
   mobile_scanner: ^7.5.1
   flutter_secure_storage: ^11.2.0
   crypto: ^3.0.8
+  http: ^1.7.0
+  qr_flutter: ^4.1.0
+  local_auth: ^3.0.3
 
 dev_dependencies:
   flutter_test:

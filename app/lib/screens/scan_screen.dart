@@ -38,9 +38,12 @@ class _ScanScreenState extends State<ScanScreen> {
         // show a message once per distinct bad code.
         if (raw != _lastRejected) {
           _lastRejected = raw;
+          final msg = raw.startsWith('otpauth-migration://')
+              ? 'This is an account transfer code. Use Transfer accounts → Import accounts.'
+              : e.message;
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(content: Text(e.message)));
+            ..showSnackBar(SnackBar(content: Text(msg)));
         }
       }
     }

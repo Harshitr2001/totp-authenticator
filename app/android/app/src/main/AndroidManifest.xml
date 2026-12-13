@@ -1,7 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Backup & sync talks to the backend. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- usesCleartextTraffic lets the demo reach a local http:// backend.
+         Serve the backend over HTTPS and remove it for a real release. -->
     <application
         android:label="Authenticator"
+        android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

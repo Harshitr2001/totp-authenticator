@@ -32,3 +32,22 @@ bool isValidBase32(String input) {
     return false;
   }
 }
+
+/// Encodes bytes as RFC 4648 base32 without padding (how secrets are written
+/// in otpauth:// URIs).
+String base32Encode(List<int> bytes) {
+  final out = StringBuffer();
+  var buffer = 0;
+  var bits = 0;
+  for (final b in bytes) {
+    buffer = (buffer << 8) | (b & 0xff);
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out.write(_alphabet[(buffer >> bits) & 31]);
+    }
+    buffer &= (1 << bits) - 1;
+  }
+  if (bits > 0) out.write(_alphabet[(buffer << (5 - bits)) & 31]);
+  return out.toString();
+}

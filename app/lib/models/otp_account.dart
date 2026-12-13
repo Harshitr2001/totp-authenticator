@@ -14,7 +14,9 @@ class OtpAccount {
     this.algorithm = OtpAlgorithm.sha1,
     this.digits = 6,
     this.period = 30,
-  }) : _key = base32Decode(secret);
+    int? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.now().millisecondsSinceEpoch,
+       _key = base32Decode(secret);
 
   final String id;
   final String issuer;
@@ -25,6 +27,10 @@ class OtpAccount {
   final OtpAlgorithm algorithm;
   final int digits;
   final int period;
+
+  /// When this entry was last added or changed (Unix ms, this device's
+  /// clock). Backup & sync keeps the newest version of each entry.
+  final int updatedAt;
   final Uint8List _key;
 
   String codeAt(DateTime t) => totp(_key, time: t, algorithm: algorithm, digits: digits, period: period);
@@ -89,6 +95,7 @@ class OtpAccount {
     );
   }
 
+  /// Also the wire format of the backup & sync API (POST /api/app/sync).
   Map<String, dynamic> toJson() => {
     'id': id,
     'issuer': issuer,
@@ -97,6 +104,7 @@ class OtpAccount {
     'algorithm': algorithm.label,
     'digits': digits,
     'period': period,
+    'updated_at': updatedAt,
   };
 
   factory OtpAccount.fromJson(Map<String, dynamic> j) => OtpAccount(
@@ -107,6 +115,7 @@ class OtpAccount {
     algorithm: OtpAlgorithm.parse(j['algorithm'] as String?),
     digits: j['digits'] as int? ?? 6,
     period: j['period'] as int? ?? 30,
+    updatedAt: j['updated_at'] as int?,
   );
 
   /// Same secret, issuer and account means the same entry scanned twice.

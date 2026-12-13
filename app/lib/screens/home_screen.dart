@@ -3,31 +3,40 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/otp_account.dart';
-import '../storage/account_store.dart';
+import '../state/vault.dart';
 import '../widgets/account_tile.dart';
+import 'backup_screen.dart';
 import 'manual_entry_screen.dart';
 import 'scan_screen.dart';
+import 'transfer_screens.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.store});
+  const HomeScreen({super.key, required this.vault});
 
-  final AccountStore store;
+  final Vault vault;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  List<OtpAccount> _accounts = [];
-  bool _loading = true;
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   DateTime _now = DateTime.now();
   Timer? _timer;
+
+  Vault get _vault => widget.vault;
+  List<OtpAccount> get _accounts => _vault.accounts;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addObserver(this);
     _startTicker();
+  }
+
+  /// Pick up changes made on other devices whenever the app comes back.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _vault.syncNow();
   }
 
   /// Ticks on each whole second so codes flip exactly at the period boundary.
@@ -44,19 +53,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final accounts = await widget.store.load();
-      setState(() => _accounts = accounts);
-    } catch (e) {
-      _toast('Could not load accounts: $e');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
   }
 
   void _toast(String msg) {
@@ -73,9 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _toast('This account is already added');
       return;
     }
-    final next = [..._accounts, account];
-    await widget.store.save(next);
-    setState(() => _accounts = next);
+    await _vault.add(account);
     _toast('Added ${account.issuer.isNotEmpty ? account.issuer : account.account}');
   }
 
@@ -95,10 +92,57 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (ok != true) return;
-    final next = _accounts.where((a) => a.id != account.id).toList();
-    await widget.store.save(next);
-    setState(() => _accounts = next);
+    await _vault.remove(account.id);
   }
+
+  Future<void> _import() async {
+    final found = await Navigator.of(
+      context,
+    ).push<List<OtpAccount>>(MaterialPageRoute(builder: (_) => const ImportScreen()));
+    if (found == null || !mounted) return;
+    final added = await _vault.importAccounts(found);
+    if (mounted) await showImportResult(context, found.length, added);
+  }
+
+  void _showTransferSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Move accounts to or from another phone by scanning QR codes. Works offline.'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.upload_outlined),
+              title: const Text('Export accounts'),
+              subtitle: const Text('Show QR codes for the new phone'),
+              enabled: _accounts.isNotEmpty,
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ExportScreen(vault: _vault)));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: const Text('Import accounts'),
+              subtitle: const Text('Scan QR codes from the old phone'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _import();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openBackup() =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BackupScreen(vault: _vault)));
 
   void _showAddSheet() {
     showModalBottomSheet<void>(
@@ -132,17 +176,46 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: _vault, builder: (context, _) => _build(context));
+  }
+
+  Widget _build(BuildContext context) {
+    final theme = Theme.of(context);
+    final list = _accounts.isEmpty
+        ? _EmptyState(onAdd: _showAddSheet)
+        : ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount: _accounts.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (_, i) =>
+                AccountTile(account: _accounts[i], now: _now, onDelete: () => _confirmDelete(_accounts[i])),
+          );
     return Scaffold(
-      appBar: AppBar(title: const Text('Authenticator')),
-      body: _loading
+      appBar: AppBar(
+        title: const Text('Authenticator'),
+        actions: [
+          IconButton(
+            tooltip: 'Backup & sync',
+            onPressed: _openBackup,
+            icon: _SyncIcon(vault: _vault),
+          ),
+          IconButton(tooltip: 'Transfer accounts', onPressed: _showTransferSheet, icon: const Icon(Icons.swap_horiz)),
+        ],
+      ),
+      body: !_vault.loaded
           ? const Center(child: CircularProgressIndicator())
-          : _accounts.isEmpty
-          ? _EmptyState(onAdd: _showAddSheet)
-          : ListView.separated(
-              itemCount: _accounts.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (_, i) =>
-                  AccountTile(account: _accounts[i], now: _now, onDelete: () => _confirmDelete(_accounts[i])),
+          : Column(
+              children: [
+                if (_vault.sessionExpired)
+                  MaterialBanner(
+                    backgroundColor: theme.colorScheme.errorContainer,
+                    content: const Text('Backup is paused. Sign in again to keep your accounts synced.'),
+                    actions: [TextButton(onPressed: _openBackup, child: const Text('Sign in'))],
+                  ),
+                Expanded(
+                  child: _vault.sync.signedIn ? RefreshIndicator(onRefresh: _vault.syncNow, child: list) : list,
+                ),
+              ],
             ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Add account',
@@ -150,6 +223,25 @@ class _HomeScreenState extends State<HomeScreen> {
         child: const Icon(Icons.add),
       ),
     );
+  }
+}
+
+/// App bar status: not backed up, syncing, synced, or a problem.
+class _SyncIcon extends StatelessWidget {
+  const _SyncIcon({required this.vault});
+  final Vault vault;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = Theme.of(context).colorScheme.error;
+    if (vault.syncing) return const Icon(Icons.cloud_sync_outlined);
+    if (vault.sessionExpired || (vault.sync.signedIn && vault.syncError != null)) {
+      return Icon(Icons.cloud_off_outlined, color: error);
+    }
+    if (vault.sync.signedIn) {
+      return Icon(vault.sync.pending.isEmpty ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined);
+    }
+    return const Icon(Icons.cloud_outlined);
   }
 }
 

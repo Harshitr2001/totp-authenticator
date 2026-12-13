@@ -1,8 +1,11 @@
-// Command backend is the demo "consumer" service: a website backend that
-// supports username/password login with optional TOTP two-factor auth,
-// storing everything in PostgreSQL.
-// The Flutter authenticator app never talks to it; the only link between
-// them is the QR code (otpauth:// URI) shown once during enrollment.
+// Command backend runs two services on one server, both stored in PostgreSQL:
+//
+//   - The demo "consumer" website backend (/api/...): username/password login
+//     with optional TOTP two-factor auth. Its only link to the authenticator
+//     app is the QR code (otpauth:// URI) shown once during enrollment.
+//   - The authenticator cloud (/api/app/...): optional backup & sync of the
+//     Flutter app's account list, like Google Authenticator's sign-in. It
+//     stores entries; it never generates codes (see cloud.go).
 package main
 
 import (
@@ -22,6 +25,14 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	envPath, err := loadEnvFile()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if envPath != "" {
+		log.Printf("loaded config from %s", envPath)
+	}
 
 	debug := os.Getenv("DEBUG") == "1"
 	keys, err := loadKeys(debug)

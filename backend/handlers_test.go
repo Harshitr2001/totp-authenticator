@@ -28,7 +28,7 @@ func newTestServer(t *testing.T) *Server {
 		t.Skipf("no test database (%v); create it with: createdb totp_authenticator_test", err)
 	}
 	t.Cleanup(store.Close)
-	if _, err := store.db.Exec(ctx, `TRUNCATE users, sessions, mfa_challenges, recovery_codes RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := store.db.Exec(ctx, `TRUNCATE users, sessions, mfa_challenges, recovery_codes, app_users, app_sessions, app_accounts RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	return &Server{store: store, issuer: "Test"}

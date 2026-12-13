@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
+import 'state/vault.dart';
 import 'storage/account_store.dart';
 
 void main() {
-  runApp(AuthenticatorApp(store: AccountStore()));
+  runApp(AuthenticatorApp(vault: Vault(AccountStore())..load()));
 }
 
 class AuthenticatorApp extends StatelessWidget {
-  const AuthenticatorApp({super.key, required this.store});
+  const AuthenticatorApp({super.key, required this.vault});
 
-  final AccountStore store;
+  final Vault vault;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +21,7 @@ class AuthenticatorApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
-      home: HomeScreen(store: store),
+      home: HomeScreen(vault: vault),
     );
   }
 }

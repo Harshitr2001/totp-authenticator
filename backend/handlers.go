@@ -63,6 +63,14 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/totp/enable", s.auth(s.totpEnable))
 	mux.HandleFunc("POST /api/totp/disable", s.auth(s.totpDisable))
 	mux.HandleFunc("POST /api/recovery-codes/regenerate", s.auth(s.regenerateRecoveryCodes))
+
+	// Authenticator cloud: backup & sync for the Flutter app (cloud.go).
+	mux.HandleFunc("POST /api/app/register", s.appRegister)
+	mux.HandleFunc("POST /api/app/login", s.appLogin)
+	mux.HandleFunc("GET /api/app/me", s.appAuth(s.appMe))
+	mux.HandleFunc("POST /api/app/logout", s.appAuth(s.appLogout))
+	mux.HandleFunc("POST /api/app/sync", s.appAuth(s.appSync))
+
 	if s.debug {
 		mux.HandleFunc("GET /api/debug/totp", s.auth(s.debugTOTP))
 	}
@@ -82,7 +90,11 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	return readJSONMax(w, r, v, 1<<16)
+}
+
+func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body")
 		return false

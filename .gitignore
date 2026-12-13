@@ -2,3 +2,8 @@
 .idea/
 .vscode/
 *.log
+
+# Environment files hold secrets (TOTP_ENC_KEY, database password)
+.env
+.env.*
+!.env.example

@@ -5,24 +5,31 @@ A Google Authenticator–style two-factor setup in three parts:
 | Folder     | What it is                                                                 | Stack      |
 | ---------- | -------------------------------------------------------------------------- | ---------- |
 | `app/`     | The **authenticator app**: scans QR codes, shows rolling 6-digit codes     | Flutter    |
-| `backend/` | The **consumer service**: accounts, TOTP enrollment, code checks           | Go + PostgreSQL |
+| `backend/` | The **consumer service** (accounts, TOTP enrollment, code checks) and the **authenticator cloud** (optional backup & sync for the app) | Go + PostgreSQL |
 | `web/`     | The **consumer website**: sign up, turn on 2FA (QR code), log in with code | Next.js    |
 
 ```
- ┌────────────┐  /api/* proxy   ┌─────────────┐
- │  web (3000)│ ──────────────► │backend(8080)│ ──► PostgreSQL (users, encrypted
- └─────┬──────┘                 └─────────────┘     secrets, sessions, recovery codes)
-       │ shows QR (otpauth://totp/...?secret=...)
-       ▼
- ┌────────────┐
- │ Flutter app│   scans once, stores the secret on the device,
- └────────────┘   then works fully offline (no network calls)
+ ┌────────────┐  /api/* proxy   ┌──────────────────────────┐
+ │  web (3000)│ ──────────────► │ backend (8080)           │ ──► PostgreSQL
+ └─────┬──────┘                 │  /api/*     website      │
+       │ shows QR               │  /api/app/* app cloud    │
+       ▼ (otpauth://...)        └────────────▲─────────────┘
+ ┌────────────┐   optional backup & sync     │
+ │ Flutter app│ ─────────────────────────────┘
+ └────────────┘   codes are always made on the phone, offline
 ```
 
-Like Google Authenticator, the app never talks to the backend. The phone and
-the server share one secret (via the QR code) and each computes
+Like Google Authenticator, codes never come from a server. The phone and the
+website share one secret (via the QR code) and each computes
 `HMAC(secret, floor(unix_time / 30))` → 6 digits (RFC 6238). Codes match as long
 as both clocks are roughly right.
+
+Also like Google Authenticator, the app works without any account, and you can
+optionally **sign in to back up and sync** your accounts across phones. That
+sign-in is to the *authenticator cloud* (`/api/app/*`), a separate identity
+from the website's users, the way a Google account is separate from the GitHub
+account whose codes it backs up. The cloud only stores the account list; it
+never generates codes.
 
 ## Run it
 
@@ -42,7 +49,20 @@ cd backend
 DEBUG=1 go run .          # :8080. DEBUG=1 shows the server's current code on the dashboard
 ```
 
-Env:
+On a server, put the config in a `.env` file next to the binary (or point
+`ENV_FILE` at one). It is read on startup; variables already set in the real
+environment win over the file:
+
+```bash
+cp .env.example .env && chmod 600 .env     # then fill in TOTP_ENC_KEY etc.
+./backend                                  # logs "loaded config from .env"
+```
+
+`.env` is gitignored, and the backend warns if it is readable by other users.
+For now the keys live in this local file; a secrets manager or KMS can replace
+it later without code changes elsewhere, since everything reads the environment.
+
+Variables:
 
 | Variable       | Default                                               | Notes |
 | -------------- | ----------------------------------------------------- | ----- |
@@ -51,6 +71,7 @@ Env:
 | `ADDR`         | `:8080`                                               | |
 | `TOTP_ISSUER`  | `TOTP Demo`                                           | name shown in the app |
 | `DEBUG`        | off                                                   | `1` shows the server's current code on the dashboard |
+| `ENV_FILE`     | `./.env` if present                                   | path of the env file; must exist if set |
 
 With `DEBUG=1` and no `TOTP_ENC_KEY`, a key is generated on first run into
 `backend/.dev_totp_enc_key` (gitignored) and reused after. **Keep the key:
@@ -65,7 +86,8 @@ npm install
 npm run dev               # http://localhost:3000, proxies /api/* to the backend
 ```
 
-Set `BACKEND_URL` if the backend isn't on `http://localhost:8080`.
+Set `BACKEND_URL` (in `web/.env.local`, see `web/.env.example`) if the backend
+isn't on `http://localhost:8080`.
 
 **4. App** (on a real phone, since scanning needs a camera)
 
@@ -75,7 +97,10 @@ flutter pub get
 flutter run               # with a phone connected
 ```
 
-The phone does not need to reach your laptop: it only scans the QR code on the screen.
+The phone does not need to reach your laptop to scan and show codes. For
+**backup & sync** it does: on the sign-in screen set the server address to your
+computer's LAN address (e.g. `http://192.168.1.20:8080`). The Android emulator
+uses `http://10.0.2.2:8080` and the iOS simulator `http://localhost:8080` by default.
 
 ## Try the flow
 
@@ -87,6 +112,19 @@ The phone does not need to reach your laptop: it only scans the QR code on the s
 5. **Sign out** → sign in with username + password → enter the code from the app.
 
 Each code works only once, so after enabling, wait for the next code before signing in.
+
+**Backup & sync:** in the app tap the cloud icon → **Create account** (any
+email + password) → your accounts upload. On a second phone or emulator, sign
+in with the same email: the accounts come back and show the same codes. Adding
+or removing an account on one phone shows up on the other after a sync (pull
+down on the list, or reopen the app). Changes made offline are queued and sent
+later. **Sign out** keeps the accounts on the phone and stops syncing.
+
+**Transfer accounts** (offline, like Google Authenticator): on the old phone
+tap ⇄ → **Export accounts**, pick accounts, and QR codes appear (10 accounts
+per code) after you unlock with fingerprint, face or PIN. On the new phone tap ⇄ → **Import accounts** and scan each one.
+It uses Google Authenticator's `otpauth-migration://` format, so you can also
+move accounts between this app and Google Authenticator in either direction.
 
 **Recovery codes:** after step 4 the site shows 10 one-time codes (copy or
 download them). To test: at the code prompt click **Lost your phone? Use a
@@ -116,24 +154,45 @@ for turning 2FA off (e.g. after losing the phone).
 - Replay protection: each time step is accepted only once per user (`last_step`, checked under a `SELECT … FOR UPDATE` row lock so parallel requests can't both use one code).
 - Two-step login: the password gives a 5-minute challenge, which dies after 5 wrong codes (counted with one atomic `UPDATE`).
 - Turning off 2FA requires a current code. Passwords are hashed with PBKDF2-SHA256 (600k rounds).
+- Authenticator cloud (`cloud.go`): `app_users`, `app_sessions` (30 days),
+  `app_accounts`. `POST /api/app/sync` takes the app's queued changes and
+  returns the merged list; per entry the newest `updated_at` wins. Deletes are
+  kept as tombstones with the secret wiped, so a stale phone can't bring an
+  entry back. Secrets are AES-256-GCM encrypted, bound to (app user, entry).
+  App and website tokens don't work on each other's routes.
 
 **App** (`app/`)
 - QR scanning (`mobile_scanner`) and manual key entry.
 - Secrets in the iOS Keychain / Android encrypted storage (`flutter_secure_storage`), this device only.
 - Live codes with a countdown ring (red in the last 5 s). Tap to copy, long-press to remove.
 - Handles the `issuer`, `algorithm`, `digits` and `period` URI parameters. Rejects HOTP and bad secrets with a clear message.
+- Optional backup & sync (cloud icon in the app bar): every change is saved on
+  the device first, queued, and synced on add/remove, app resume and pull to
+  refresh. An expired session shows a banner and keeps queuing changes.
+- Transfer accounts: export to / import from QR codes in Google
+  Authenticator's `otpauth-migration://` format (protobuf, multi-code
+  batches, checked against a real Google Authenticator export). Duplicates are
+  skipped on import. The format has no period field and only 6/8 digits, so
+  other accounts are left out of an export with a note.
+  Before showing export codes the app asks for the phone's screen lock
+  (fingerprint, face or PIN, via `local_auth`); a phone with no screen lock
+  gets a warning and must confirm.
 
 ## Tests
 
 ```bash
-cd backend && go test ./...     # RFC vectors, HTTP flows, replay, lockout, encryption, recovery codes, migration (needs totp_authenticator_test)
-cd app && flutter test          # RFC vectors, base32, otpauth parsing
+cd backend && go test ./...     # RFC vectors, HTTP flows, replay, lockout, encryption, recovery codes, migration, cloud sync, .env parsing (needs totp_authenticator_test)
+cd app && flutter test          # RFC vectors, base32, otpauth parsing, backup & sync (fake server), transfer QR format
 ```
 
 ## Not production-ready (on purpose)
 
-No HTTPS, no rate limit on password attempts, no migration tool (just an
+No HTTPS (the app allows plain `http://` to reach a local backend; remove
+`usesCleartextTraffic` and serve over TLS for a release), no rate limit on
+password attempts, no migration tool (just an
 idempotent schema file plus one startup migration), no key rotation (the
-ciphertext has a version byte ready for it), and the session token is kept in
-`localStorage`. In production, load `TOTP_ENC_KEY` from a secrets manager or
+ciphertext has a version byte ready for it), the session token is kept in
+`localStorage`, and the cloud backup is encrypted with the server's key rather
+than end-to-end (the same model Google Authenticator launched sync with; an
+optional sync passphrase would close that). In production, load `TOTP_ENC_KEY` from a secrets manager or
 KMS and put the site behind TLS.

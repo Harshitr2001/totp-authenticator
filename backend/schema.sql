@@ -51,3 +51,45 @@ CREATE TABLE IF NOT EXISTS recovery_codes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, code_hash)
 );
+
+-- ---- Authenticator cloud (backup & sync for the Flutter app) ----
+-- A separate identity from the website's users above, the way a Google
+-- account is separate from the GitHub account whose codes it backs up. The
+-- server only stores and syncs the app's account list; codes are always
+-- generated on the phone.
+
+CREATE TABLE IF NOT EXISTS app_users (
+    id            BIGSERIAL PRIMARY KEY,
+    email         TEXT        NOT NULL UNIQUE,
+    password_salt BYTEA       NOT NULL,
+    password_hash BYTEA       NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS app_sessions (
+    token_hash  BYTEA PRIMARY KEY,
+    app_user_id BIGINT      NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS app_sessions_expires_at_idx ON app_sessions (expires_at);
+
+-- One row per authenticator entry. id is chosen by the app. A deleted entry
+-- stays as a tombstone (is_active = false, secret wiped) so a stale copy on
+-- another device can't bring it back; updated_at (app clock, ms) decides
+-- which write wins.
+CREATE TABLE IF NOT EXISTS app_accounts (
+    app_user_id BIGINT      NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    id          TEXT        NOT NULL,
+    issuer      TEXT        NOT NULL DEFAULT '',
+    account     TEXT        NOT NULL DEFAULT '',
+    -- AES-256-GCM encrypted base32 secret, bound to (app user, entry id)
+    secret_enc  BYTEA,
+    algorithm   TEXT        NOT NULL DEFAULT 'SHA1',
+    digits      INT         NOT NULL DEFAULT 6,
+    period      INT         NOT NULL DEFAULT 30,
+    is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
+    updated_at  BIGINT      NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (app_user_id, id)
+);
